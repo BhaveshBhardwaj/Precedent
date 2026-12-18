@@ -103,6 +103,20 @@ class PrecedentStatsResponse(BaseModel):
     by_service: List[dict]
 
 
+class AnalyticsSummaryResponse(BaseModel):
+    total_incidents: int
+    resolved_incidents: int
+    open_loops: int
+    closed_loop_rate: float
+    avg_mttr_minutes: float
+    active_patterns: int
+    decommissioned_patterns: int
+    total_deflections: int
+    total_minutes_saved: int
+    severity_breakdown: dict
+    top_services: List[dict]
+
+
 # ── Graph models ────────────────────────────────────────────────────────────
 
 class GraphNode(BaseModel):

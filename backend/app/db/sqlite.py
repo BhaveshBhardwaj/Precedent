@@ -498,3 +498,64 @@ async def get_precedent_applications_summary(user_id: str = "demo_user") -> dict
         }
     finally:
         await db.close()
+
+
+async def get_analytics_summary(user_id: str = "demo_user") -> dict:
+    """Compute reliability, MTTR, and deflection analytics across all incidents and patterns."""
+    incidents = await get_incidents(user_id=user_id, include_decommissioned=True)
+    patterns = await get_patterns(user_id=user_id)
+    deflections = await get_precedent_applications_summary(user_id=user_id)
+
+    total_incidents = len(incidents)
+    resolved_incidents = [i for i in incidents if i.get("root_cause_and_fix")]
+    open_loops = total_incidents - len(resolved_incidents)
+
+    mttr_minutes_list: List[float] = []
+    severity_counts: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unspecified": 0}
+    service_stats: dict[str, dict] = {}
+
+    for inc in incidents:
+        sev = (inc.get("severity") or "unspecified").lower()
+        if sev not in severity_counts:
+            severity_counts[sev] = 0
+        severity_counts[sev] += 1
+
+        srv = inc["service"]
+        if srv not in service_stats:
+            service_stats[srv] = {"service": srv, "total": 0, "open": 0, "resolved": 0}
+        service_stats[srv]["total"] += 1
+        if inc.get("root_cause_and_fix"):
+            service_stats[srv]["resolved"] += 1
+        else:
+            service_stats[srv]["open"] += 1
+
+        if inc.get("created_at") and inc.get("root_cause_logged_at"):
+            try:
+                started = datetime.fromisoformat(inc["created_at"].replace("Z", "+00:00"))
+                finished = datetime.fromisoformat(inc["root_cause_logged_at"].replace("Z", "+00:00"))
+                diff_mins = max((finished - started).total_seconds() / 60.0, 0.0)
+                mttr_minutes_list.append(diff_mins)
+            except Exception:
+                pass
+
+    avg_mttr_minutes = round(sum(mttr_minutes_list) / len(mttr_minutes_list), 1) if mttr_minutes_list else 0.0
+    closed_loop_rate = round((len(resolved_incidents) / total_incidents) * 100, 1) if total_incidents else 0.0
+
+    active_patterns = sum(1 for p in patterns if p["status"] == "active")
+    decommissioned_patterns = sum(1 for p in patterns if p["status"] == "decommissioned")
+
+    top_services = sorted(service_stats.values(), key=lambda x: x["total"], reverse=True)
+
+    return {
+        "total_incidents": total_incidents,
+        "resolved_incidents": len(resolved_incidents),
+        "open_loops": open_loops,
+        "closed_loop_rate": closed_loop_rate,
+        "avg_mttr_minutes": avg_mttr_minutes,
+        "active_patterns": active_patterns,
+        "decommissioned_patterns": decommissioned_patterns,
+        "total_deflections": deflections["total_applied"],
+        "total_minutes_saved": deflections["total_minutes_saved"],
+        "severity_breakdown": severity_counts,
+        "top_services": top_services,
+    }
