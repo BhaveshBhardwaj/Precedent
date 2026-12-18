@@ -28,6 +28,17 @@ export default function GraphView() {
   const animationRef = useRef<number>(0);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const transformRef = useRef({ scale: 1, offsetX: 0, offsetY: 0 });
+  const dragRef = useRef<{
+    mode: "none" | "node" | "pan";
+    nodeId: string | null;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  }>({ mode: "none", nodeId: null, startX: 0, startY: 0, moved: false });
 
   useEffect(() => {
     fetchGraph();
@@ -73,9 +84,20 @@ export default function GraphView() {
     }
   }
 
+  // Filter nodes & edges for display
+  const visibleNodes =
+    typeFilter === "all"
+      ? nodes
+      : nodes.filter((n) => n.type.toLowerCase() === typeFilter.toLowerCase());
+  const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));
+  const visibleEdges = edges.filter(
+    (e) => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)
+  );
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+
   // Force simulation
   useEffect(() => {
-    if (nodes.length === 0) return;
+    if (visibleNodes.length === 0) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -116,16 +138,19 @@ export default function GraphView() {
       const centerForce = 0.01;
 
       // Apply forces
-      for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i];
+      for (let i = 0; i < visibleNodes.length; i++) {
+        const node = visibleNodes[i];
+        if (dragRef.current.mode === "node" && dragRef.current.nodeId === node.id) {
+          continue;
+        }
 
         // Center gravity
         node.vx += (width / 2 - node.x) * centerForce;
         node.vy += (height / 2 - node.y) * centerForce;
 
         // Repulsion between nodes
-        for (let j = i + 1; j < nodes.length; j++) {
-          const other = nodes[j];
+        for (let j = i + 1; j < visibleNodes.length; j++) {
+          const other = visibleNodes[j];
           const dx = node.x - other.x;
           const dy = node.y - other.y;
           const dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -139,14 +164,13 @@ export default function GraphView() {
       }
 
       // Attraction along edges
-      for (const edge of edges) {
-        const source = nodes.find((n) => n.id === edge.source);
-        const target = nodes.find((n) => n.id === edge.target);
+      for (const edge of visibleEdges) {
+        const source = visibleNodes.find((n) => n.id === edge.source);
+        const target = visibleNodes.find((n) => n.id === edge.target);
         if (!source || !target) continue;
 
         const dx = target.x - source.x;
         const dy = target.y - source.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
 
         source.vx += dx * attraction;
         source.vy += dy * attraction;
@@ -155,7 +179,12 @@ export default function GraphView() {
       }
 
       // Update positions
-      for (const node of nodes) {
+      for (const node of visibleNodes) {
+        if (dragRef.current.mode === "node" && dragRef.current.nodeId === node.id) {
+          node.vx = 0;
+          node.vy = 0;
+          continue;
+        }
         node.vx *= damping;
         node.vy *= damping;
         node.x += node.vx;
@@ -169,14 +198,19 @@ export default function GraphView() {
       ctx.fillStyle = "#09090b";
       ctx.fillRect(0, 0, width, height);
 
+      ctx.save();
+      const { scale, offsetX, offsetY } = transformRef.current;
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scale, scale);
+
       // Draw edges
-      for (const edge of edges) {
-        const source = nodes.find((n) => n.id === edge.source);
-        const target = nodes.find((n) => n.id === edge.target);
+      for (const edge of visibleEdges) {
+        const source = visibleNodes.find((n) => n.id === edge.source);
+        const target = visibleNodes.find((n) => n.id === edge.target);
         if (!source || !target) continue;
 
         ctx.strokeStyle = "rgba(255,255,255,0.08)";
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1 / scale;
         ctx.beginPath();
         ctx.moveTo(source.x, source.y);
         ctx.lineTo(target.x, target.y);
@@ -184,15 +218,21 @@ export default function GraphView() {
       }
 
       // Draw nodes
-      for (const node of nodes) {
+      for (const node of visibleNodes) {
         const color = getColor(node.type);
         const isHovered = hoveredNode === node.id;
         const isSelected = selectedNodeId === node.id;
-        const radius = isSelected ? 9 : isHovered ? 8 : 5;
+        const isMatch =
+          normalizedSearch.length > 0 &&
+          (node.label.toLowerCase().includes(normalizedSearch) ||
+            (node.properties?.description || "").toLowerCase().includes(normalizedSearch));
+        const isDimmed = normalizedSearch.length > 0 && !isMatch && !isSelected;
+        const radius = isSelected ? 9 : isHovered || isMatch ? 8 : 5;
 
         // Glow
-        ctx.shadowColor = color;
-        ctx.shadowBlur = isSelected ? 18 : isHovered ? 15 : 5;
+        ctx.globalAlpha = isDimmed ? 0.25 : 1;
+        ctx.shadowColor = isMatch ? "#22d3ee" : color;
+        ctx.shadowBlur = isSelected ? 18 : isHovered || isMatch ? 15 : 5;
 
         ctx.fillStyle = color;
         ctx.beginPath();
@@ -201,23 +241,25 @@ export default function GraphView() {
 
         ctx.shadowBlur = 0;
 
-        if (isSelected) {
-          ctx.strokeStyle = "rgba(255,255,255,0.85)";
-          ctx.lineWidth = 2;
+        if (isSelected || isMatch) {
+          ctx.strokeStyle = isMatch ? "#22d3ee" : "rgba(255,255,255,0.85)";
+          ctx.lineWidth = 2 / scale;
           ctx.beginPath();
           ctx.arc(node.x, node.y, radius + 4, 0, Math.PI * 2);
           ctx.stroke();
         }
 
         // Label
-        if (isHovered || isSelected || nodes.length < 30) {
-          ctx.fillStyle = "rgba(255,255,255,0.7)";
-          ctx.font = "10px Inter, sans-serif";
+        if (isHovered || isSelected || isMatch || visibleNodes.length < 30) {
+          ctx.fillStyle = "rgba(255,255,255,0.75)";
+          ctx.font = `${10 / Math.max(scale * 0.8, 0.7)}px Inter, sans-serif`;
           ctx.textAlign = "center";
           ctx.fillText(node.label.substring(0, 25), node.x, node.y - 10);
         }
+        ctx.globalAlpha = 1;
       }
 
+      ctx.restore();
       animationRef.current = requestAnimationFrame(simulate);
     }
 
@@ -228,49 +270,106 @@ export default function GraphView() {
         cancelAnimationFrame(animationRef.current);
       }
     };
-  }, [nodes, edges, hoveredNode, selectedNodeId]);
+  }, [nodes, edges, hoveredNode, selectedNodeId, typeFilter, searchTerm]);
+
+  function toGraphCoords(clientX: number, clientY: number) {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0, canvasX: 0, canvasY: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const canvasX = (clientX - rect.left) * (canvas.width / rect.width);
+    const canvasY = (clientY - rect.top) * (canvas.height / rect.height);
+    const { scale, offsetX, offsetY } = transformRef.current;
+    return {
+      x: (canvasX - offsetX) / scale,
+      y: (canvasY - offsetY) / scale,
+      canvasX,
+      canvasY,
+    };
+  }
+
+  function findClosestNode(x: number, y: number, maxDist = 22) {
+    let closest: string | null = null;
+    let closestDist = maxDist;
+    for (const node of visibleNodes) {
+      const dx = node.x - x;
+      const dy = node.y - y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closest = node.id;
+      }
+    }
+    return closest;
+  }
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { x, y, canvasX, canvasY } = toGraphCoords(e.clientX, e.clientY);
+    const hit = findClosestNode(x, y, 20);
+    if (hit) {
+      dragRef.current = { mode: "node", nodeId: hit, startX: canvasX, startY: canvasY, moved: false };
+    } else {
+      dragRef.current = { mode: "pan", nodeId: null, startX: canvasX, startY: canvasY, moved: false };
+    }
+  };
 
   // Mouse interaction
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (canvas.width / rect.width);
-    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
-
-    let closest: string | null = null;
-    let closestDist = 20;
-    for (const node of nodes) {
-      const dx = node.x - x;
-      const dy = node.y - y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closest = node.id;
+    const { x, y, canvasX, canvasY } = toGraphCoords(e.clientX, e.clientY);
+    if (dragRef.current.mode === "node" && dragRef.current.nodeId) {
+      const target = nodes.find((n) => n.id === dragRef.current.nodeId);
+      if (target) {
+        target.x = x;
+        target.y = y;
+        dragRef.current.moved = true;
       }
+      return;
     }
-    setHoveredNode(closest);
+    if (dragRef.current.mode === "pan") {
+      const dx = canvasX - dragRef.current.startX;
+      const dy = canvasY - dragRef.current.startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        dragRef.current.moved = true;
+      }
+      transformRef.current.offsetX += dx;
+      transformRef.current.offsetY += dy;
+      dragRef.current.startX = canvasX;
+      dragRef.current.startY = canvasY;
+      return;
+    }
+
+    setHoveredNode(findClosestNode(x, y, 20));
+  };
+
+  const handleMouseUp = () => {
+    dragRef.current = { mode: "none", nodeId: null, startX: 0, startY: 0, moved: dragRef.current.moved };
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (canvas.width / rect.width);
-    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
-
-    let closest: string | null = null;
-    let closestDist = 24;
-    for (const node of nodes) {
-      const dx = node.x - x;
-      const dy = node.y - y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closest = node.id;
-      }
+    if (dragRef.current.moved) {
+      dragRef.current.moved = false;
+      return;
     }
-    setSelectedNodeId(closest);
+    const { x, y } = toGraphCoords(e.clientX, e.clientY);
+    setSelectedNodeId(findClosestNode(x, y, 24));
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    const nextScale = Math.min(3, Math.max(0.4, transformRef.current.scale * factor));
+    transformRef.current.scale = nextScale;
+    setZoomLevel(Number(nextScale.toFixed(2)));
+  };
+
+  const adjustZoom = (factor: number) => {
+    const nextScale = Math.min(3, Math.max(0.4, transformRef.current.scale * factor));
+    transformRef.current.scale = nextScale;
+    setZoomLevel(Number(nextScale.toFixed(2)));
+  };
+
+  const resetView = () => {
+    transformRef.current = { scale: 1, offsetX: 0, offsetY: 0 };
+    setZoomLevel(1);
   };
 
   const selectedNode = selectedNodeId
@@ -322,26 +421,87 @@ export default function GraphView() {
 
   return (
     <div className="glass rounded-xl overflow-hidden">
-      <div className="px-4 py-3 border-b border-zinc-700/50 flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-zinc-300">Knowledge Graph</h3>
-          <p className="text-xs text-zinc-500">{nodes.length} nodes · {edges.length} edges</p>
+      <div className="px-4 py-3 border-b border-zinc-700/50 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-300">Knowledge Graph</h3>
+            <p className="text-xs text-zinc-500">
+              {visibleNodes.length} nodes · {visibleEdges.length} edges · {Math.round(zoomLevel * 100)}% zoom
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => adjustZoom(1.2)}
+              className="text-xs px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 transition-all"
+              title="Zoom in"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => adjustZoom(0.83)}
+              className="text-xs px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 transition-all"
+              title="Zoom out"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={resetView}
+              className="text-xs px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-all"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => fetchGraph()}
+              className="text-xs px-3 py-1 rounded-lg bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-all"
+            >
+              Refresh
+            </button>
+          </div>
         </div>
-        <button
-          onClick={() => fetchGraph()}
-          className="text-xs px-3 py-1 rounded-lg bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-all"
-        >
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Highlight nodes (service, symptom, alert)..."
+            className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg text-xs bg-zinc-900/70 border border-zinc-700/50 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-500/50"
+          />
+          <div className="flex items-center gap-1">
+            {["all", "NodeSet", "Document", "Entity"].map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => setTypeFilter(kind)}
+                className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
+                  typeFilter === kind
+                    ? "bg-purple-500/20 text-purple-300 border-purple-500/40"
+                    : "bg-zinc-900/60 text-zinc-400 border-zinc-700/50 hover:text-zinc-200"
+                }`}
+              >
+                {kind === "all" ? "All" : kind}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
       <canvas
         ref={canvasRef}
         width={800}
         height={500}
-        className="w-full h-auto cursor-crosshair"
+        className="w-full h-auto cursor-grab active:cursor-grabbing"
+        onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoveredNode(null)}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={() => {
+          setHoveredNode(null);
+          handleMouseUp();
+        }}
         onClick={handleCanvasClick}
+        onWheel={handleWheel}
       />
       {selectedNode && (
         <div className="border-t border-zinc-700/50 px-4 py-4 bg-zinc-950/55">
