@@ -9,8 +9,10 @@ interface PatternCardProps {
     status: string;
     streak_started_at?: string | null;
     decommissioned_at?: string | null;
+    resolution_note?: string | null;
   };
   onResolve?: (id: string) => void;
+  onReactivate?: (id: string) => void;
   isResolved?: boolean;
 }
 
@@ -30,7 +32,12 @@ const serviceColors: Record<string, string> = {
   custom: "from-zinc-500/20 to-zinc-600/10 border-zinc-500/20",
 };
 
-export default function PatternCard({ pattern, onResolve, isResolved }: PatternCardProps) {
+export default function PatternCard({
+  pattern,
+  onResolve,
+  onReactivate,
+  isResolved,
+}: PatternCardProps) {
   const emoji = serviceEmojis[pattern.service] || "📌";
   const colorClass = serviceColors[pattern.service] || serviceColors.custom;
 
@@ -79,8 +86,17 @@ export default function PatternCard({ pattern, onResolve, isResolved }: PatternC
         </div>
       )}
 
-      {/* Category badge */}
-      <div className="flex items-center justify-between">
+        {isResolved && pattern.resolution_note && (
+          <div className="mb-3 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+            <p className="text-[11px] uppercase tracking-wider text-emerald-400/80 mb-0.5">
+              Architectural Fix
+            </p>
+            <p className="text-xs text-zinc-200">{pattern.resolution_note}</p>
+          </div>
+        )}
+
+        {/* Category badge */}
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
           {pattern.service}
         </span>
@@ -98,10 +114,27 @@ export default function PatternCard({ pattern, onResolve, isResolved }: PatternC
           </button>
         )}
 
-        {isResolved && pattern.decommissioned_at && (
-          <span className="text-xs text-zinc-500">
-            Resolved {new Date(pattern.decommissioned_at).toLocaleDateString()}
-          </span>
+        {isResolved && (
+          <div className="flex items-center gap-2">
+            {pattern.decommissioned_at && (
+              <span className="text-xs text-zinc-500">
+                Resolved {new Date(pattern.decommissioned_at).toLocaleDateString()}
+              </span>
+            )}
+            {onReactivate && (
+              <button
+                onClick={() => onReactivate(pattern.id)}
+                className="
+                  text-xs px-2.5 py-1 rounded-lg
+                  bg-zinc-800 text-zinc-300 border border-zinc-700
+                  hover:bg-amber-500/15 hover:text-amber-300 hover:border-amber-500/30
+                  transition-all duration-200
+                "
+              >
+                Reopen ↺
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

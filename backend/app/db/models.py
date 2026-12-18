@@ -46,6 +46,7 @@ class IncidentPatternResponse(BaseModel):
     status: str  # "active" | "decommissioned"
     streak_started_at: Optional[str]
     decommissioned_at: Optional[str]
+    resolution_note: Optional[str] = None
 
 
 class DecommissionServiceRequest(BaseModel):

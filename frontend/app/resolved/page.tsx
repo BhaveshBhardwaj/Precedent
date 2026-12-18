@@ -14,6 +14,7 @@ interface Pattern {
   status: string;
   streak_started_at: string | null;
   decommissioned_at: string | null;
+  resolution_note?: string | null;
 }
 
 export default function ResolvedPage() {
@@ -43,6 +44,19 @@ export default function ResolvedPage() {
       console.error("Failed to fetch patterns:", e);
     } finally {
       if (!silent) setLoading(false);
+    }
+  }
+
+  async function handleReactivate(patternId: string) {
+    try {
+      const res = await fetch(`${API_URL}/services/${patternId}/reactivate`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await fetchPatterns(true);
+      }
+    } catch (e) {
+      console.error("Failed to reactivate pattern:", e);
     }
   }
 
@@ -112,7 +126,7 @@ export default function ResolvedPage() {
                 className="animate-fade-in-up"
                 style={{ animationDelay: `${idx * 100}ms` }}
               >
-                <PatternCard pattern={pattern} isResolved />
+                <PatternCard pattern={pattern} isResolved onReactivate={handleReactivate} />
               </div>
             ))}
           </div>

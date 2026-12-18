@@ -46,7 +46,8 @@ async def init_db():
                 incident_count INTEGER DEFAULT 0,
                 status TEXT DEFAULT 'active',
                 streak_started_at TEXT,
-                decommissioned_at TEXT
+                decommissioned_at TEXT,
+                resolution_note TEXT
             );
 
             CREATE TABLE IF NOT EXISTS precedent_applications (
@@ -61,6 +62,10 @@ async def init_db():
                 applied_at TEXT NOT NULL
             );
         """)
+        try:
+            await db.execute("ALTER TABLE patterns ADD COLUMN resolution_note TEXT")
+        except Exception:
+            pass
         await db.commit()
     finally:
         await db.close()
@@ -335,7 +340,7 @@ async def get_pattern(pattern_id: str) -> Optional[dict]:
         await db.close()
 
 
-async def decommission_service(pattern_id: str) -> Optional[dict]:
+async def decommission_service(pattern_id: str, resolution_note: Optional[str] = None) -> Optional[dict]:
     """Mark a service pattern as decommissioned."""
     decommissioned_at = datetime.now(timezone.utc).isoformat()
     db = await get_db()
@@ -360,9 +365,10 @@ async def decommission_service(pattern_id: str) -> Optional[dict]:
             await db.execute(
                 """UPDATE patterns
                    SET incident_count = MAX(incident_count, ?),
-                       decommissioned_at = COALESCE(decommissioned_at, ?)
+                       decommissioned_at = COALESCE(decommissioned_at, ?),
+                       resolution_note = COALESCE(?, resolution_note)
                    WHERE id = ?""",
-                (pattern["incident_count"], decommissioned_at, existing_decommissioned["id"]),
+                (pattern["incident_count"], decommissioned_at, resolution_note, existing_decommissioned["id"]),
             )
             await db.execute(
                 """DELETE FROM patterns
@@ -374,9 +380,34 @@ async def decommission_service(pattern_id: str) -> Optional[dict]:
 
         await db.execute(
             """UPDATE patterns
-               SET status = 'decommissioned', decommissioned_at = ?
+               SET status = 'decommissioned',
+                   decommissioned_at = ?,
+                   resolution_note = COALESCE(?, resolution_note)
                WHERE user_id = ? AND service = ? AND status = 'active'""",
-            (decommissioned_at, pattern["user_id"], pattern["service"]),
+            (decommissioned_at, resolution_note, pattern["user_id"], pattern["service"]),
+        )
+        await db.commit()
+        return await get_pattern(pattern_id)
+    finally:
+        await db.close()
+
+
+async def reactivate_service(pattern_id: str) -> Optional[dict]:
+    """Reactivate a previously decommissioned service pattern if a regression occurs."""
+    restarted_at = datetime.now(timezone.utc).isoformat()
+    db = await get_db()
+    try:
+        pattern = await get_pattern(pattern_id)
+        if not pattern:
+            return None
+
+        await db.execute(
+            """UPDATE patterns
+               SET status = 'active',
+                   decommissioned_at = NULL,
+                   streak_started_at = ?
+               WHERE id = ?""",
+            (restarted_at, pattern_id),
         )
         await db.commit()
         return await get_pattern(pattern_id)

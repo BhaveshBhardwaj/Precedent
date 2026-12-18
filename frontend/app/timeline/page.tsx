@@ -47,6 +47,9 @@ export default function TimelinePage() {
   const [serviceFilter, setServiceFilter] = useState("all");
   const [severityFilter, setSeverityFilter] = useState("all");
   const [unresolvedOnly, setUnresolvedOnly] = useState(false);
+  const [decommissionModal, setDecommissionModal] = useState<string | null>(null);
+  const [decommissionNote, setDecommissionNote] = useState("");
+  const [decommissioning, setDecommissioning] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -73,19 +76,31 @@ export default function TimelinePage() {
     }
   }
 
-  async function handleResolve(patternId: string) {
+  function handleResolve(patternId: string) {
+    setDecommissionModal(patternId);
+    setDecommissionNote("");
+  }
+
+  async function confirmDecommission(patternId: string) {
+    setDecommissioning(true);
     try {
       const res = await fetch(`${API_URL}/services/${patternId}/decommission`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: decommissionNote.trim() || null }),
       });
       if (res.ok) {
         const resolvedPattern = await res.json();
         setPatterns((current) => current.filter((pattern) => pattern.service !== resolvedPattern.service));
         setIncidents((current) => current.filter((incident) => incident.service !== resolvedPattern.service));
+        setDecommissionModal(null);
+        setDecommissionNote("");
         fetchData(true);
       }
     } catch (e) {
       console.error("Failed to resolve pattern:", e);
+    } finally {
+      setDecommissioning(false);
     }
   }
 
@@ -360,6 +375,52 @@ export default function TimelinePage() {
                 "
               >
                 {savingOutcome ? "Saving..." : "Save Root Cause"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Decommission Modal */}
+      {decommissionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setDecommissionModal(null)} />
+          <div className="relative glass-strong rounded-2xl p-6 w-full max-w-md animate-fade-in-up">
+            <h3 className="text-lg font-semibold text-zinc-100 mb-2">Decommission Precedent</h3>
+            <p className="text-sm text-zinc-500 mb-4">
+              Record the permanent architectural fix before archiving this recurring pattern.
+            </p>
+            <textarea
+              value={decommissionNote}
+              onChange={(e) => setDecommissionNote(e.target.value)}
+              placeholder="e.g., Replaced Redis client with bounded connection pool + health checks"
+              rows={3}
+              className="
+                w-full px-4 py-3 rounded-xl
+                bg-zinc-900/50 border border-zinc-700/50
+                text-zinc-100 placeholder-zinc-600
+                focus:outline-none focus:border-emerald-500/50
+                resize-none mb-4
+              "
+              autoFocus
+            />
+            <div className="flex gap-3">
+              <button
+                onClick={() => setDecommissionModal(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium bg-zinc-800 text-zinc-400 hover:bg-zinc-700 transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => confirmDecommission(decommissionModal)}
+                disabled={decommissioning}
+                className="
+                  flex-1 px-4 py-2.5 rounded-xl text-sm font-medium
+                  bg-gradient-to-r from-emerald-600 to-teal-600
+                  hover:from-emerald-500 hover:to-teal-500
+                  disabled:opacity-40 text-white transition-all
+                "
+              >
+                {decommissioning ? "Archiving..." : "Confirm Decommission"}
               </button>
             </div>
           </div>
