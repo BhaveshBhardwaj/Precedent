@@ -1,14 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-const SERVICES = [
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+const DEFAULT_SERVICES = [
   { id: "cache-service", label: "cache-service", emoji: "⚡" },
   { id: "payment-gateway", label: "payment-gateway", emoji: "💳" },
   { id: "auth-service", label: "auth-service", emoji: "🔐" },
   { id: "db-cluster", label: "db-cluster", emoji: "🗄️" },
-  { id: "custom", label: "Custom", emoji: "✨" },
 ];
+
+function normalizeServiceSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 interface EntryFormProps {
   onSubmit: (data: {
@@ -24,17 +33,59 @@ export default function EntryForm({ onSubmit, isLoading }: EntryFormProps) {
   const [symptom, setSymptom] = useState("");
   const [alert, setAlert] = useState("");
   const [service, setService] = useState("");
+  const [customService, setCustomService] = useState("");
+  const [services, setServices] = useState(DEFAULT_SERVICES);
   const [severity, setSeverity] = useState("");
   const [showDetails, setShowDetails] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    async function loadServices() {
+      try {
+        const res = await fetch(`${API_URL}/services`);
+        if (!res.ok) return;
+        const patterns: Array<{ service: string }> = await res.json();
+        if (!active) return;
+
+        setServices((current) => {
+          const known = new Set(current.map((item) => item.id));
+          const extras = patterns
+            .map((p) => p.service)
+            .filter((srv) => srv && srv !== "custom" && !known.has(srv))
+            .filter((srv, idx, arr) => arr.indexOf(srv) === idx)
+            .map((srv) => ({ id: srv, label: srv, emoji: "📌" }));
+          return extras.length > 0 ? [...current, ...extras] : current;
+        });
+      } catch {
+        // Non-fatal: default service chips remain available offline
+      }
+    }
+    loadServices();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const resolvedService =
+    service === "custom" ? normalizeServiceSlug(customService) : service;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!symptom.trim() || !service) return;
+    if (!symptom.trim() || !resolvedService) return;
+
+    if (service === "custom" && !services.some((item) => item.id === resolvedService)) {
+      setServices((current) => [
+        ...current,
+        { id: resolvedService, label: resolvedService, emoji: "📌" },
+      ]);
+      setService(resolvedService);
+      setCustomService("");
+    }
 
     onSubmit({
       symptom: symptom.trim(),
       alert: alert.trim() || "User reported / No alert",
-      service,
+      service: resolvedService,
       severity: severity.trim() || "medium",
     });
   };
@@ -84,7 +135,7 @@ export default function EntryForm({ onSubmit, isLoading }: EntryFormProps) {
               Affected Service
             </label>
             <div className="flex flex-wrap gap-2">
-              {SERVICES.map((srv) => (
+              {services.map((srv) => (
                 <button
                   key={srv.id}
                   type="button"
@@ -101,7 +152,37 @@ export default function EntryForm({ onSubmit, isLoading }: EntryFormProps) {
                   {srv.emoji} {srv.label}
                 </button>
               ))}
+              <button
+                key="custom"
+                type="button"
+                onClick={() => setService("custom")}
+                className={`
+                  px-3 py-1.5 rounded-lg text-sm font-medium
+                  border transition-all duration-200
+                  ${service === "custom"
+                    ? "ring-2 ring-blue-500/50 scale-105 bg-blue-500/20 border-blue-500/30 text-blue-300"
+                    : "opacity-70 hover:opacity-100 border-zinc-700/50"
+                  }
+                `}
+              >
+                ✨ Custom
+              </button>
             </div>
+            {service === "custom" && (
+              <input
+                type="text"
+                value={customService}
+                onChange={(e) => setCustomService(e.target.value)}
+                placeholder="Enter custom service name (e.g. billing-worker)"
+                className="
+                  mt-2 w-full px-4 py-2.5 rounded-xl
+                  bg-zinc-900/50 border border-zinc-700/50
+                  text-zinc-100 placeholder-zinc-600
+                  focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20
+                  transition-all duration-200
+                "
+              />
+            )}
           </div>
 
           {/* Alert Name */}
@@ -151,7 +232,7 @@ export default function EntryForm({ onSubmit, isLoading }: EntryFormProps) {
           {/* Submit */}
           <button
             type="submit"
-            disabled={!symptom.trim() || !service || isLoading}
+            disabled={!symptom.trim() || !resolvedService || isLoading}
             className="
               w-full px-6 py-3 rounded-xl font-semibold text-base
               bg-gradient-to-r from-blue-600 to-cyan-600
