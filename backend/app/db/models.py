@@ -75,6 +75,33 @@ class PrecedentResponse(BaseModel):
     message: str
 
 
+class ApplyPrecedentRequest(BaseModel):
+    symptom: str
+    alert: str
+    service: str
+    confidence: str = "emerging"
+    match_count: int = 1
+    estimated_minutes_saved: int = 30
+
+
+class ApplyPrecedentResponse(BaseModel):
+    id: str
+    user_id: str
+    service: str
+    symptom: str
+    alert: str
+    confidence: str
+    match_count: int
+    estimated_minutes_saved: int
+    applied_at: str
+
+
+class PrecedentStatsResponse(BaseModel):
+    total_applied: int
+    total_minutes_saved: int
+    by_service: List[dict]
+
+
 # ── Graph models ────────────────────────────────────────────────────────────
 
 class GraphNode(BaseModel):

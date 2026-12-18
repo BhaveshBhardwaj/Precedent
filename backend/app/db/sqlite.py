@@ -48,6 +48,18 @@ async def init_db():
                 streak_started_at TEXT,
                 decommissioned_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS precedent_applications (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT 'demo_user',
+                service TEXT NOT NULL,
+                symptom TEXT NOT NULL,
+                alert TEXT NOT NULL,
+                confidence TEXT NOT NULL DEFAULT 'emerging',
+                match_count INTEGER DEFAULT 1,
+                estimated_minutes_saved INTEGER DEFAULT 30,
+                applied_at TEXT NOT NULL
+            );
         """)
         await db.commit()
     finally:
@@ -348,5 +360,77 @@ async def increment_pattern_count(pattern_id: str) -> None:
             (pattern_id,),
         )
         await db.commit()
+    finally:
+        await db.close()
+
+
+# ── Precedent Application CRUD ──────────────────────────────────────────────
+
+async def record_precedent_application(
+    id: str,
+    service: str,
+    symptom: str,
+    alert: str,
+    confidence: str = "emerging",
+    match_count: int = 1,
+    estimated_minutes_saved: int = 30,
+    user_id: str = "demo_user",
+) -> dict:
+    """Record that an engineer applied a surfaced precedent instead of opening a duplicate investigation."""
+    applied_at = datetime.now(timezone.utc).isoformat()
+    db = await get_db()
+    try:
+        await db.execute(
+            """INSERT INTO precedent_applications
+               (id, user_id, service, symptom, alert, confidence, match_count, estimated_minutes_saved, applied_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (id, user_id, service, symptom, alert, confidence, match_count, estimated_minutes_saved, applied_at),
+        )
+        await db.commit()
+        return {
+            "id": id,
+            "user_id": user_id,
+            "service": service,
+            "symptom": symptom,
+            "alert": alert,
+            "confidence": confidence,
+            "match_count": match_count,
+            "estimated_minutes_saved": estimated_minutes_saved,
+            "applied_at": applied_at,
+        }
+    finally:
+        await db.close()
+
+
+async def get_precedent_applications_summary(user_id: str = "demo_user") -> dict:
+    """Return aggregate deflection stats for applied precedents."""
+    db = await get_db()
+    try:
+        cursor = await db.execute(
+            """SELECT COUNT(*) as total_applied,
+                      COALESCE(SUM(estimated_minutes_saved), 0) as total_minutes_saved
+               FROM precedent_applications
+               WHERE user_id = ?""",
+            (user_id,),
+        )
+        totals = await cursor.fetchone()
+
+        by_service_cursor = await db.execute(
+            """SELECT service,
+                      COUNT(*) as count,
+                      COALESCE(SUM(estimated_minutes_saved), 0) as minutes_saved
+               FROM precedent_applications
+               WHERE user_id = ?
+               GROUP BY service
+               ORDER BY count DESC""",
+            (user_id,),
+        )
+        by_service = [dict(row) for row in await by_service_cursor.fetchall()]
+
+        return {
+            "total_applied": totals["total_applied"] if totals else 0,
+            "total_minutes_saved": totals["total_minutes_saved"] if totals else 0,
+            "by_service": by_service,
+        }
     finally:
         await db.close()

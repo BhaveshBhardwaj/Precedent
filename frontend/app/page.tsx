@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import EntryForm from "./components/EntryForm";
 import InterruptModal from "./components/InterruptModal";
 
@@ -12,6 +12,25 @@ export default function LogPage() {
   const [interruptData, setInterruptData] = useState<any>(null);
   const [pendingEntry, setPendingEntry] = useState<any>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [deflectionStats, setDeflectionStats] = useState<{
+    total_applied: number;
+    total_minutes_saved: number;
+  } | null>(null);
+
+  useEffect(() => {
+    fetchStats();
+  }, []);
+
+  async function fetchStats() {
+    try {
+      const res = await fetch(`${API_URL}/precedents/stats`);
+      if (res.ok) {
+        setDeflectionStats(await res.json());
+      }
+    } catch {
+      // Non-critical
+    }
+  }
 
   const handleSubmit = async (data: {
     symptom: string;
@@ -84,9 +103,28 @@ export default function LogPage() {
     }
   };
 
-  const handleChangedMind = () => {
+  const handleChangedMind = async () => {
     setShowInterrupt(false);
-    setSuccessMessage("Precedent applied! Time saved. 🎉");
+    if (pendingEntry) {
+      try {
+        await fetch(`${API_URL}/precedents/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symptom: pendingEntry.symptom,
+            alert: pendingEntry.alert,
+            service: pendingEntry.service,
+            confidence: interruptData?.confidence || "emerging",
+            match_count: interruptData?.match_count || 1,
+            estimated_minutes_saved: 30,
+          }),
+        });
+        await fetchStats();
+      } catch {
+        // Non-critical
+      }
+    }
+    setSuccessMessage("Precedent applied! ~30 mins of debugging saved. 🎉");
     setPendingEntry(null);
     setIsLoading(false);
   };
@@ -101,6 +139,13 @@ export default function LogPage() {
         <p className="text-zinc-500 text-lg max-w-md mx-auto">
           Log the incident. We&apos;ll check if the team has solved this before.
         </p>
+        {deflectionStats && deflectionStats.total_applied > 0 && (
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300">
+            <span>✋ {deflectionStats.total_applied} precedent{deflectionStats.total_applied !== 1 ? "s" : ""} applied</span>
+            <span className="text-emerald-500/50">•</span>
+            <span>~{deflectionStats.total_minutes_saved} mins saved</span>
+          </div>
+        )}
       </div>
 
       {/* Entry Form */}
