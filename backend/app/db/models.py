@@ -117,6 +117,20 @@ class AnalyticsSummaryResponse(BaseModel):
     top_services: List[dict]
 
 
+class AlertWebhookPayload(BaseModel):
+    service: Optional[str] = None
+    alert: Optional[str] = None
+    symptom: Optional[str] = None
+    severity: Optional[str] = "high"
+    auto_log: bool = True
+    alerts: Optional[List[dict]] = None
+
+
+class AlertWebhookResponse(BaseModel):
+    ingested_count: int
+    results: List[dict]
+
+
 # ── Graph models ────────────────────────────────────────────────────────────
 
 class GraphNode(BaseModel):

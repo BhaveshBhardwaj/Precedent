@@ -3,3 +3,5 @@ fastapi[standard]
 uvicorn[standard]
 aiosqlite
 python-dotenv
+pytest
+httpx
