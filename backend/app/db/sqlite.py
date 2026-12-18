@@ -222,6 +222,39 @@ async def update_root_cause(incident_id: str, root_cause_and_fix: str) -> Option
         await db.close()
 
 
+async def delete_incident(incident_id: str) -> Optional[dict]:
+    """Delete an incident and update its active service pattern count."""
+    db = await get_db()
+    try:
+        cursor = await db.execute(
+            """SELECT id, user_id, symptom, alert, service, severity,
+                      created_at, root_cause_and_fix, root_cause_logged_at
+               FROM incidents WHERE id = ?""",
+            (incident_id,),
+        )
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        incident = dict(row)
+
+        await db.execute("DELETE FROM incidents WHERE id = ?", (incident_id,))
+        await db.execute(
+            """UPDATE patterns
+               SET incident_count = MAX(incident_count - 1, 0)
+               WHERE user_id = ? AND service = ? AND status = 'active'""",
+            (incident["user_id"], incident["service"]),
+        )
+        await db.execute(
+            """DELETE FROM patterns
+               WHERE user_id = ? AND service = ? AND status = 'active' AND incident_count <= 0""",
+            (incident["user_id"], incident["service"]),
+        )
+        await db.commit()
+        return incident
+    finally:
+        await db.close()
+
+
 async def get_incident_count(user_id: str = "demo_user") -> int:
     """Get total incident count for a user."""
     db = await get_db()

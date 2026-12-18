@@ -43,6 +43,10 @@ export default function TimelinePage() {
   const [outcomeModal, setOutcomeModal] = useState<string | null>(null);
   const [outcomeText, setOutcomeText] = useState("");
   const [savingOutcome, setSavingOutcome] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [serviceFilter, setServiceFilter] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [unresolvedOnly, setUnresolvedOnly] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -106,6 +110,37 @@ export default function TimelinePage() {
     }
   }
 
+  async function handleDeleteIncident(incidentId: string) {
+    try {
+      const res = await fetch(`${API_URL}/incidents/${incidentId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setIncidents((current) => current.filter((inc) => inc.id !== incidentId));
+        fetchData(true);
+      }
+    } catch (e) {
+      console.error("Failed to delete incident:", e);
+    }
+  }
+
+  const availableServices = Array.from(new Set(incidents.map((inc) => inc.service))).sort();
+  const filteredIncidents = incidents.filter((incident) => {
+    if (serviceFilter !== "all" && incident.service !== serviceFilter) return false;
+    if (severityFilter !== "all" && (incident.severity || "").toLowerCase() !== severityFilter) {
+      return false;
+    }
+    if (unresolvedOnly && incident.root_cause_and_fix) return false;
+    if (searchQuery.trim()) {
+      const needle = searchQuery.trim().toLowerCase();
+      const hay = `${incident.symptom} ${incident.alert} ${incident.service} ${
+        incident.root_cause_and_fix || ""
+      }`.toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -145,17 +180,72 @@ export default function TimelinePage() {
 
       {/* Incidents Timeline */}
       <div className="space-y-3">
-        <h2 className="text-lg font-semibold text-zinc-300">
-          All Incidents <span className="text-zinc-600 font-normal">({incidents.length})</span>
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-zinc-300">
+            All Incidents{" "}
+            <span className="text-zinc-600 font-normal">
+              ({filteredIncidents.length}
+              {filteredIncidents.length !== incidents.length ? ` of ${incidents.length}` : ""})
+            </span>
+          </h2>
+        </div>
 
-        {incidents.length === 0 ? (
+        {/* Search & Filters */}
+        <div className="glass rounded-xl p-3 flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search symptoms, alerts, root causes..."
+            className="flex-1 px-3 py-2 rounded-lg text-sm bg-zinc-900/60 border border-zinc-700/50 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-blue-500/50"
+          />
+          <select
+            value={serviceFilter}
+            onChange={(e) => setServiceFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg text-sm bg-zinc-900/60 border border-zinc-700/50 text-zinc-200 focus:outline-none focus:border-blue-500/50"
+          >
+            <option value="all">All services</option>
+            {availableServices.map((srv) => (
+              <option key={srv} value={srv}>
+                {srv}
+              </option>
+            ))}
+          </select>
+          <select
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg text-sm bg-zinc-900/60 border border-zinc-700/50 text-zinc-200 focus:outline-none focus:border-blue-500/50"
+          >
+            <option value="all">All severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setUnresolvedOnly((v) => !v)}
+            className={`px-3 py-2 rounded-lg text-xs font-medium border transition-all whitespace-nowrap ${
+              unresolvedOnly
+                ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                : "bg-zinc-900/60 text-zinc-400 border-zinc-700/50 hover:text-zinc-200"
+            }`}
+          >
+            Open loops only
+          </button>
+        </div>
+
+        {filteredIncidents.length === 0 ? (
           <div className="glass rounded-xl p-8 text-center">
-            <p className="text-zinc-500">No incidents yet. On-call is quiet.</p>
+            <p className="text-zinc-500">
+              {incidents.length === 0
+                ? "No incidents yet. On-call is quiet."
+                : "No incidents match your current filters."}
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {incidents.map((incident, idx) => (
+            {filteredIncidents.map((incident, idx) => (
               <div
                 key={incident.id}
                 className="glass rounded-xl p-4 animate-slide-in"
@@ -178,9 +268,19 @@ export default function TimelinePage() {
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
-                    {incident.service}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
+                      {incident.service}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteIncident(incident.id)}
+                      title="Delete incident"
+                      className="text-xs px-2 py-0.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
 
                 {incident.alert && incident.alert !== "User reported / No alert" && (
