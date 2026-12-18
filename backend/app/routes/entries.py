@@ -1,5 +1,6 @@
 """Incident routes — POST/GET /incidents, PATCH /incidents/{id}/root_cause."""
 
+from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from app.db.models import IncidentCreate, IncidentResponse, RootCauseUpdate
 from app.db import sqlite
@@ -64,10 +65,41 @@ async def create_incident(incident: IncidentCreate, background_tasks: Background
     return IncidentResponse(**result)
 
 
+@router.delete("/incidents/{incident_id}")
+async def delete_incident(incident_id: str):
+    """Delete an incident from SQLite and adjust its active pattern count."""
+    deleted = await sqlite.delete_incident(incident_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return {"status": "deleted", "id": incident_id}
+
+
 @router.get("/incidents", response_model=list[IncidentResponse])
-async def list_incidents(include_decommissioned: bool = False):
-    """Get all incidents for the demo user, newest first."""
+async def list_incidents(
+    include_decommissioned: bool = False,
+    service: Optional[str] = None,
+    severity: Optional[str] = None,
+    unresolved_only: bool = False,
+    q: Optional[str] = None,
+):
+    """Get incidents for the demo user with optional search and filters, newest first."""
     incidents = await sqlite.get_incidents(include_decommissioned=include_decommissioned)
+    if service:
+        incidents = [i for i in incidents if i["service"] == service]
+    if severity:
+        incidents = [i for i in incidents if (i.get("severity") or "").lower() == severity.lower()]
+    if unresolved_only:
+        incidents = [i for i in incidents if not i.get("root_cause_and_fix")]
+    if q and q.strip():
+        needle = q.strip().lower()
+        incidents = [
+            i
+            for i in incidents
+            if needle in i["symptom"].lower()
+            or needle in i["alert"].lower()
+            or needle in i["service"].lower()
+            or needle in (i.get("root_cause_and_fix") or "").lower()
+        ]
     return [IncidentResponse(**i) for i in incidents]
 
 
@@ -106,3 +138,12 @@ async def update_root_cause(incident_id: str, body: RootCauseUpdate, background_
     )
 
     return IncidentResponse(**result)
+
+
+@router.delete("/incidents/{incident_id}")
+async def delete_incident(incident_id: str):
+    """Delete an incident from SQLite and adjust its active pattern count."""
+    deleted = await sqlite.delete_incident(incident_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return {"status": "deleted", "id": incident_id}

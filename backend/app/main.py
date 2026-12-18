@@ -65,12 +65,14 @@ app.add_middleware(
 )
 
 # Mount route modules
-from app.routes import entries, interrupt, resolve, graph
+from app.routes import entries, interrupt, resolve, graph, analytics, webhooks
 
 app.include_router(entries.router)
 app.include_router(interrupt.router)
 app.include_router(resolve.router)
 app.include_router(graph.router)
+app.include_router(analytics.router)
+app.include_router(webhooks.router)
 
 
 @app.get("/")

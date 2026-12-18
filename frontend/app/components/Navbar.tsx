@@ -8,6 +8,7 @@ const navItems = [
   { href: "/timeline", label: "Incidents", icon: "📋" },
   { href: "/resolved", label: "Decommissioned", icon: "🪦" },
   { href: "/memory", label: "Memory", icon: "🧠" },
+  { href: "/insights", label: "Insights", icon: "📊" },
 ];
 
 export default function Navbar() {

@@ -46,9 +46,26 @@ async def init_db():
                 incident_count INTEGER DEFAULT 0,
                 status TEXT DEFAULT 'active',
                 streak_started_at TEXT,
-                decommissioned_at TEXT
+                decommissioned_at TEXT,
+                resolution_note TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS precedent_applications (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT 'demo_user',
+                service TEXT NOT NULL,
+                symptom TEXT NOT NULL,
+                alert TEXT NOT NULL,
+                confidence TEXT NOT NULL DEFAULT 'emerging',
+                match_count INTEGER DEFAULT 1,
+                estimated_minutes_saved INTEGER DEFAULT 30,
+                applied_at TEXT NOT NULL
             );
         """)
+        try:
+            await db.execute("ALTER TABLE patterns ADD COLUMN resolution_note TEXT")
+        except Exception:
+            pass
         await db.commit()
     finally:
         await db.close()
@@ -210,6 +227,39 @@ async def update_root_cause(incident_id: str, root_cause_and_fix: str) -> Option
         await db.close()
 
 
+async def delete_incident(incident_id: str) -> Optional[dict]:
+    """Delete an incident and update its active service pattern count."""
+    db = await get_db()
+    try:
+        cursor = await db.execute(
+            """SELECT id, user_id, symptom, alert, service, severity,
+                      created_at, root_cause_and_fix, root_cause_logged_at
+               FROM incidents WHERE id = ?""",
+            (incident_id,),
+        )
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        incident = dict(row)
+
+        await db.execute("DELETE FROM incidents WHERE id = ?", (incident_id,))
+        await db.execute(
+            """UPDATE patterns
+               SET incident_count = MAX(incident_count - 1, 0)
+               WHERE user_id = ? AND service = ? AND status = 'active'""",
+            (incident["user_id"], incident["service"]),
+        )
+        await db.execute(
+            """DELETE FROM patterns
+               WHERE user_id = ? AND service = ? AND status = 'active' AND incident_count <= 0""",
+            (incident["user_id"], incident["service"]),
+        )
+        await db.commit()
+        return incident
+    finally:
+        await db.close()
+
+
 async def get_incident_count(user_id: str = "demo_user") -> int:
     """Get total incident count for a user."""
     db = await get_db()
@@ -290,7 +340,7 @@ async def get_pattern(pattern_id: str) -> Optional[dict]:
         await db.close()
 
 
-async def decommission_service(pattern_id: str) -> Optional[dict]:
+async def decommission_service(pattern_id: str, resolution_note: Optional[str] = None) -> Optional[dict]:
     """Mark a service pattern as decommissioned."""
     decommissioned_at = datetime.now(timezone.utc).isoformat()
     db = await get_db()
@@ -315,9 +365,10 @@ async def decommission_service(pattern_id: str) -> Optional[dict]:
             await db.execute(
                 """UPDATE patterns
                    SET incident_count = MAX(incident_count, ?),
-                       decommissioned_at = COALESCE(decommissioned_at, ?)
+                       decommissioned_at = COALESCE(decommissioned_at, ?),
+                       resolution_note = COALESCE(?, resolution_note)
                    WHERE id = ?""",
-                (pattern["incident_count"], decommissioned_at, existing_decommissioned["id"]),
+                (pattern["incident_count"], decommissioned_at, resolution_note, existing_decommissioned["id"]),
             )
             await db.execute(
                 """DELETE FROM patterns
@@ -329,9 +380,34 @@ async def decommission_service(pattern_id: str) -> Optional[dict]:
 
         await db.execute(
             """UPDATE patterns
-               SET status = 'decommissioned', decommissioned_at = ?
+               SET status = 'decommissioned',
+                   decommissioned_at = ?,
+                   resolution_note = COALESCE(?, resolution_note)
                WHERE user_id = ? AND service = ? AND status = 'active'""",
-            (decommissioned_at, pattern["user_id"], pattern["service"]),
+            (decommissioned_at, resolution_note, pattern["user_id"], pattern["service"]),
+        )
+        await db.commit()
+        return await get_pattern(pattern_id)
+    finally:
+        await db.close()
+
+
+async def reactivate_service(pattern_id: str) -> Optional[dict]:
+    """Reactivate a previously decommissioned service pattern if a regression occurs."""
+    restarted_at = datetime.now(timezone.utc).isoformat()
+    db = await get_db()
+    try:
+        pattern = await get_pattern(pattern_id)
+        if not pattern:
+            return None
+
+        await db.execute(
+            """UPDATE patterns
+               SET status = 'active',
+                   decommissioned_at = NULL,
+                   streak_started_at = ?
+               WHERE id = ?""",
+            (restarted_at, pattern_id),
         )
         await db.commit()
         return await get_pattern(pattern_id)
@@ -350,3 +426,136 @@ async def increment_pattern_count(pattern_id: str) -> None:
         await db.commit()
     finally:
         await db.close()
+
+
+# ── Precedent Application CRUD ──────────────────────────────────────────────
+
+async def record_precedent_application(
+    id: str,
+    service: str,
+    symptom: str,
+    alert: str,
+    confidence: str = "emerging",
+    match_count: int = 1,
+    estimated_minutes_saved: int = 30,
+    user_id: str = "demo_user",
+) -> dict:
+    """Record that an engineer applied a surfaced precedent instead of opening a duplicate investigation."""
+    applied_at = datetime.now(timezone.utc).isoformat()
+    db = await get_db()
+    try:
+        await db.execute(
+            """INSERT INTO precedent_applications
+               (id, user_id, service, symptom, alert, confidence, match_count, estimated_minutes_saved, applied_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (id, user_id, service, symptom, alert, confidence, match_count, estimated_minutes_saved, applied_at),
+        )
+        await db.commit()
+        return {
+            "id": id,
+            "user_id": user_id,
+            "service": service,
+            "symptom": symptom,
+            "alert": alert,
+            "confidence": confidence,
+            "match_count": match_count,
+            "estimated_minutes_saved": estimated_minutes_saved,
+            "applied_at": applied_at,
+        }
+    finally:
+        await db.close()
+
+
+async def get_precedent_applications_summary(user_id: str = "demo_user") -> dict:
+    """Return aggregate deflection stats for applied precedents."""
+    db = await get_db()
+    try:
+        cursor = await db.execute(
+            """SELECT COUNT(*) as total_applied,
+                      COALESCE(SUM(estimated_minutes_saved), 0) as total_minutes_saved
+               FROM precedent_applications
+               WHERE user_id = ?""",
+            (user_id,),
+        )
+        totals = await cursor.fetchone()
+
+        by_service_cursor = await db.execute(
+            """SELECT service,
+                      COUNT(*) as count,
+                      COALESCE(SUM(estimated_minutes_saved), 0) as minutes_saved
+               FROM precedent_applications
+               WHERE user_id = ?
+               GROUP BY service
+               ORDER BY count DESC""",
+            (user_id,),
+        )
+        by_service = [dict(row) for row in await by_service_cursor.fetchall()]
+
+        return {
+            "total_applied": totals["total_applied"] if totals else 0,
+            "total_minutes_saved": totals["total_minutes_saved"] if totals else 0,
+            "by_service": by_service,
+        }
+    finally:
+        await db.close()
+
+
+async def get_analytics_summary(user_id: str = "demo_user") -> dict:
+    """Compute reliability, MTTR, and deflection analytics across all incidents and patterns."""
+    incidents = await get_incidents(user_id=user_id, include_decommissioned=True)
+    patterns = await get_patterns(user_id=user_id)
+    deflections = await get_precedent_applications_summary(user_id=user_id)
+
+    total_incidents = len(incidents)
+    resolved_incidents = [i for i in incidents if i.get("root_cause_and_fix")]
+    open_loops = total_incidents - len(resolved_incidents)
+
+    mttr_minutes_list: List[float] = []
+    severity_counts: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unspecified": 0}
+    service_stats: dict[str, dict] = {}
+
+    for inc in incidents:
+        sev = (inc.get("severity") or "unspecified").lower()
+        if sev not in severity_counts:
+            severity_counts[sev] = 0
+        severity_counts[sev] += 1
+
+        srv = inc["service"]
+        if srv not in service_stats:
+            service_stats[srv] = {"service": srv, "total": 0, "open": 0, "resolved": 0}
+        service_stats[srv]["total"] += 1
+        if inc.get("root_cause_and_fix"):
+            service_stats[srv]["resolved"] += 1
+        else:
+            service_stats[srv]["open"] += 1
+
+        if inc.get("created_at") and inc.get("root_cause_logged_at"):
+            try:
+                started = datetime.fromisoformat(inc["created_at"].replace("Z", "+00:00"))
+                finished = datetime.fromisoformat(inc["root_cause_logged_at"].replace("Z", "+00:00"))
+                diff_mins = max((finished - started).total_seconds() / 60.0, 0.0)
+                mttr_minutes_list.append(diff_mins)
+            except Exception:
+                pass
+
+    avg_mttr_minutes = round(sum(mttr_minutes_list) / len(mttr_minutes_list), 1) if mttr_minutes_list else 0.0
+    closed_loop_rate = round((len(resolved_incidents) / total_incidents) * 100, 1) if total_incidents else 0.0
+
+    active_patterns = sum(1 for p in patterns if p["status"] == "active")
+    decommissioned_patterns = sum(1 for p in patterns if p["status"] == "decommissioned")
+
+    top_services = sorted(service_stats.values(), key=lambda x: x["total"], reverse=True)
+
+    return {
+        "total_incidents": total_incidents,
+        "resolved_incidents": len(resolved_incidents),
+        "open_loops": open_loops,
+        "closed_loop_rate": closed_loop_rate,
+        "avg_mttr_minutes": avg_mttr_minutes,
+        "active_patterns": active_patterns,
+        "decommissioned_patterns": decommissioned_patterns,
+        "total_deflections": deflections["total_applied"],
+        "total_minutes_saved": deflections["total_minutes_saved"],
+        "severity_breakdown": severity_counts,
+        "top_services": top_services,
+    }

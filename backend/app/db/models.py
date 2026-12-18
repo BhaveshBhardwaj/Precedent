@@ -46,6 +46,7 @@ class IncidentPatternResponse(BaseModel):
     status: str  # "active" | "decommissioned"
     streak_started_at: Optional[str]
     decommissioned_at: Optional[str]
+    resolution_note: Optional[str] = None
 
 
 class DecommissionServiceRequest(BaseModel):
@@ -73,6 +74,61 @@ class PrecedentResponse(BaseModel):
     confidence: str  # "none" | "emerging" | "recurring" | "deep_loop"
     past_incidents: List[str]  # Raw recall results from Cognee
     message: str
+
+
+class ApplyPrecedentRequest(BaseModel):
+    symptom: str
+    alert: str
+    service: str
+    confidence: str = "emerging"
+    match_count: int = 1
+    estimated_minutes_saved: int = 30
+
+
+class ApplyPrecedentResponse(BaseModel):
+    id: str
+    user_id: str
+    service: str
+    symptom: str
+    alert: str
+    confidence: str
+    match_count: int
+    estimated_minutes_saved: int
+    applied_at: str
+
+
+class PrecedentStatsResponse(BaseModel):
+    total_applied: int
+    total_minutes_saved: int
+    by_service: List[dict]
+
+
+class AnalyticsSummaryResponse(BaseModel):
+    total_incidents: int
+    resolved_incidents: int
+    open_loops: int
+    closed_loop_rate: float
+    avg_mttr_minutes: float
+    active_patterns: int
+    decommissioned_patterns: int
+    total_deflections: int
+    total_minutes_saved: int
+    severity_breakdown: dict
+    top_services: List[dict]
+
+
+class AlertWebhookPayload(BaseModel):
+    service: Optional[str] = None
+    alert: Optional[str] = None
+    symptom: Optional[str] = None
+    severity: Optional[str] = "high"
+    auto_log: bool = True
+    alerts: Optional[List[dict]] = None
+
+
+class AlertWebhookResponse(BaseModel):
+    ingested_count: int
+    results: List[dict]
 
 
 # ── Graph models ────────────────────────────────────────────────────────────

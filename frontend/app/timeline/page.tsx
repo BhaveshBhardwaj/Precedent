@@ -43,6 +43,13 @@ export default function TimelinePage() {
   const [outcomeModal, setOutcomeModal] = useState<string | null>(null);
   const [outcomeText, setOutcomeText] = useState("");
   const [savingOutcome, setSavingOutcome] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [serviceFilter, setServiceFilter] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [unresolvedOnly, setUnresolvedOnly] = useState(false);
+  const [decommissionModal, setDecommissionModal] = useState<string | null>(null);
+  const [decommissionNote, setDecommissionNote] = useState("");
+  const [decommissioning, setDecommissioning] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -69,19 +76,31 @@ export default function TimelinePage() {
     }
   }
 
-  async function handleResolve(patternId: string) {
+  function handleResolve(patternId: string) {
+    setDecommissionModal(patternId);
+    setDecommissionNote("");
+  }
+
+  async function confirmDecommission(patternId: string) {
+    setDecommissioning(true);
     try {
       const res = await fetch(`${API_URL}/services/${patternId}/decommission`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: decommissionNote.trim() || null }),
       });
       if (res.ok) {
         const resolvedPattern = await res.json();
         setPatterns((current) => current.filter((pattern) => pattern.service !== resolvedPattern.service));
         setIncidents((current) => current.filter((incident) => incident.service !== resolvedPattern.service));
+        setDecommissionModal(null);
+        setDecommissionNote("");
         fetchData(true);
       }
     } catch (e) {
       console.error("Failed to resolve pattern:", e);
+    } finally {
+      setDecommissioning(false);
     }
   }
 
@@ -105,6 +124,37 @@ export default function TimelinePage() {
       setSavingOutcome(false);
     }
   }
+
+  async function handleDeleteIncident(incidentId: string) {
+    try {
+      const res = await fetch(`${API_URL}/incidents/${incidentId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setIncidents((current) => current.filter((inc) => inc.id !== incidentId));
+        fetchData(true);
+      }
+    } catch (e) {
+      console.error("Failed to delete incident:", e);
+    }
+  }
+
+  const availableServices = Array.from(new Set(incidents.map((inc) => inc.service))).sort();
+  const filteredIncidents = incidents.filter((incident) => {
+    if (serviceFilter !== "all" && incident.service !== serviceFilter) return false;
+    if (severityFilter !== "all" && (incident.severity || "").toLowerCase() !== severityFilter) {
+      return false;
+    }
+    if (unresolvedOnly && incident.root_cause_and_fix) return false;
+    if (searchQuery.trim()) {
+      const needle = searchQuery.trim().toLowerCase();
+      const hay = `${incident.symptom} ${incident.alert} ${incident.service} ${
+        incident.root_cause_and_fix || ""
+      }`.toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
 
   if (loading) {
     return (
@@ -145,17 +195,72 @@ export default function TimelinePage() {
 
       {/* Incidents Timeline */}
       <div className="space-y-3">
-        <h2 className="text-lg font-semibold text-zinc-300">
-          All Incidents <span className="text-zinc-600 font-normal">({incidents.length})</span>
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-zinc-300">
+            All Incidents{" "}
+            <span className="text-zinc-600 font-normal">
+              ({filteredIncidents.length}
+              {filteredIncidents.length !== incidents.length ? ` of ${incidents.length}` : ""})
+            </span>
+          </h2>
+        </div>
 
-        {incidents.length === 0 ? (
+        {/* Search & Filters */}
+        <div className="glass rounded-xl p-3 flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search symptoms, alerts, root causes..."
+            className="flex-1 px-3 py-2 rounded-lg text-sm bg-zinc-900/60 border border-zinc-700/50 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-blue-500/50"
+          />
+          <select
+            value={serviceFilter}
+            onChange={(e) => setServiceFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg text-sm bg-zinc-900/60 border border-zinc-700/50 text-zinc-200 focus:outline-none focus:border-blue-500/50"
+          >
+            <option value="all">All services</option>
+            {availableServices.map((srv) => (
+              <option key={srv} value={srv}>
+                {srv}
+              </option>
+            ))}
+          </select>
+          <select
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg text-sm bg-zinc-900/60 border border-zinc-700/50 text-zinc-200 focus:outline-none focus:border-blue-500/50"
+          >
+            <option value="all">All severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setUnresolvedOnly((v) => !v)}
+            className={`px-3 py-2 rounded-lg text-xs font-medium border transition-all whitespace-nowrap ${
+              unresolvedOnly
+                ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                : "bg-zinc-900/60 text-zinc-400 border-zinc-700/50 hover:text-zinc-200"
+            }`}
+          >
+            Open loops only
+          </button>
+        </div>
+
+        {filteredIncidents.length === 0 ? (
           <div className="glass rounded-xl p-8 text-center">
-            <p className="text-zinc-500">No incidents yet. On-call is quiet.</p>
+            <p className="text-zinc-500">
+              {incidents.length === 0
+                ? "No incidents yet. On-call is quiet."
+                : "No incidents match your current filters."}
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {incidents.map((incident, idx) => (
+            {filteredIncidents.map((incident, idx) => (
               <div
                 key={incident.id}
                 className="glass rounded-xl p-4 animate-slide-in"
@@ -178,9 +283,19 @@ export default function TimelinePage() {
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
-                    {incident.service}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
+                      {incident.service}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteIncident(incident.id)}
+                      title="Delete incident"
+                      className="text-xs px-2 py-0.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
 
                 {incident.alert && incident.alert !== "User reported / No alert" && (
@@ -260,6 +375,52 @@ export default function TimelinePage() {
                 "
               >
                 {savingOutcome ? "Saving..." : "Save Root Cause"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Decommission Modal */}
+      {decommissionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setDecommissionModal(null)} />
+          <div className="relative glass-strong rounded-2xl p-6 w-full max-w-md animate-fade-in-up">
+            <h3 className="text-lg font-semibold text-zinc-100 mb-2">Decommission Precedent</h3>
+            <p className="text-sm text-zinc-500 mb-4">
+              Record the permanent architectural fix before archiving this recurring pattern.
+            </p>
+            <textarea
+              value={decommissionNote}
+              onChange={(e) => setDecommissionNote(e.target.value)}
+              placeholder="e.g., Replaced Redis client with bounded connection pool + health checks"
+              rows={3}
+              className="
+                w-full px-4 py-3 rounded-xl
+                bg-zinc-900/50 border border-zinc-700/50
+                text-zinc-100 placeholder-zinc-600
+                focus:outline-none focus:border-emerald-500/50
+                resize-none mb-4
+              "
+              autoFocus
+            />
+            <div className="flex gap-3">
+              <button
+                onClick={() => setDecommissionModal(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium bg-zinc-800 text-zinc-400 hover:bg-zinc-700 transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => confirmDecommission(decommissionModal)}
+                disabled={decommissioning}
+                className="
+                  flex-1 px-4 py-2.5 rounded-xl text-sm font-medium
+                  bg-gradient-to-r from-emerald-600 to-teal-600
+                  hover:from-emerald-500 hover:to-teal-500
+                  disabled:opacity-40 text-white transition-all
+                "
+              >
+                {decommissioning ? "Archiving..." : "Confirm Decommission"}
               </button>
             </div>
           </div>
