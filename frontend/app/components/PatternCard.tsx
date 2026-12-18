@@ -1,5 +1,9 @@
 "use client";
 
+import { useState } from "react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
 interface PatternCardProps {
   pattern: {
     id: string;
@@ -38,6 +42,29 @@ export default function PatternCard({
   onReactivate,
   isResolved,
 }: PatternCardProps) {
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExportPostmortem() {
+    setExporting(true);
+    try {
+      const res = await fetch(`${API_URL}/services/${pattern.id}/postmortem`);
+      if (!res.ok) return;
+      const payload: { filename: string; markdown: string } = await res.json();
+      const blob = new Blob([payload.markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = payload.filename || `${pattern.service}-postmortem.md`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("Failed to export postmortem:", e);
+    } finally {
+      setExporting(false);
+    }
+  }
   const emoji = serviceEmojis[pattern.service] || "📌";
   const colorClass = serviceColors[pattern.service] || serviceColors.custom;
 
@@ -96,10 +123,24 @@ export default function PatternCard({
         )}
 
         {/* Category badge */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
-          {pattern.service}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">
+            {pattern.service}
+          </span>
+          <button
+            type="button"
+            onClick={handleExportPostmortem}
+            disabled={exporting}
+            className="
+              text-xs px-2.5 py-1 rounded-lg
+              bg-zinc-800/80 text-zinc-300 border border-zinc-700/70
+              hover:bg-zinc-700/80 disabled:opacity-40 transition-all duration-200
+            "
+          >
+            {exporting ? "Exporting..." : "Export .md ↓"}
+          </button>
+        </div>
 
         {!isResolved && onResolve && pattern.incident_count >= 2 && (
           <button
