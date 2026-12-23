@@ -66,7 +66,7 @@ export default function GraphView() {
         return (data.nodes || []).some((node: GraphNode) => node.id === currentId) ? currentId : null;
       });
       setError(null);
-    } catch (e) {
+    } catch {
       setError("Could not load graph. Is the backend running?");
     } finally {
       if (!silent) setLoading(false);
@@ -146,7 +146,6 @@ export default function GraphView() {
 
         const dx = target.x - source.x;
         const dy = target.y - source.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
 
         source.vx += dx * attraction;
         source.vy += dy * attraction;

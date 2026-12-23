@@ -22,29 +22,26 @@ export default function ResolvedPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchPatterns();
-    const intervalId = window.setInterval(() => {
-      fetchPatterns(true);
-    }, 2500);
+    async function fetchPatterns() {
+      try {
+        const [resolvedRes, activeRes] = await Promise.all([
+          fetch(`${API_URL}/services?status=decommissioned`),
+          fetch(`${API_URL}/services?status=active`),
+        ]);
 
+        if (resolvedRes.ok) setResolved(await resolvedRes.json());
+        if (activeRes.ok) setActive(await activeRes.json());
+      } catch (e) {
+        console.error("Failed to fetch patterns:", e);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchPatterns();
+    const intervalId = window.setInterval(fetchPatterns, 2500);
     return () => window.clearInterval(intervalId);
   }, []);
-
-  async function fetchPatterns(silent = false) {
-    try {
-      const [resolvedRes, activeRes] = await Promise.all([
-        fetch(`${API_URL}/services?status=decommissioned`),
-        fetch(`${API_URL}/services?status=active`),
-      ]);
-
-      if (resolvedRes.ok) setResolved(await resolvedRes.json());
-      if (activeRes.ok) setActive(await activeRes.json());
-    } catch (e) {
-      console.error("Failed to fetch patterns:", e);
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }
 
   const totalBroken = resolved.length;
   const totalInstances = resolved.reduce((sum, p) => sum + p.incident_count, 0);

@@ -16,30 +16,22 @@ interface InterruptModalProps {
   } | null;
 }
 
-export default function InterruptModal({
-  isOpen,
-  onClose,
-  onLogAnyway,
-  onChangedMind,
-  data,
-}: InterruptModalProps) {
-  const [isAnimating, setIsAnimating] = useState(false);
+export default function InterruptModal(props: InterruptModalProps) {
+  // Mounting only while open restarts the animation each time.
+  if (!props.isOpen || !props.data?.precedent_found) return null;
+  return <OpenModal {...props} data={props.data} />;
+}
+
+type OpenModalProps = InterruptModalProps & { data: NonNullable<InterruptModalProps["data"]> };
+
+function OpenModal({ onClose, onLogAnyway, onChangedMind, data }: OpenModalProps) {
   const [showContent, setShowContent] = useState(false);
 
   useEffect(() => {
-    if (isOpen && data?.precedent_found) {
-      setIsAnimating(true);
-      // Shake first, then reveal content
-      setTimeout(() => {
-        setShowContent(true);
-      }, 600);
-    } else {
-      setIsAnimating(false);
-      setShowContent(false);
-    }
-  }, [isOpen, data]);
-
-  if (!isOpen || !data?.precedent_found) return null;
+    // Shake first, then reveal content
+    const timer = setTimeout(() => setShowContent(true), 600);
+    return () => clearTimeout(timer);
+  }, []);
 
   const confidenceColors: Record<string, string> = {
     emerging: "from-yellow-500 to-amber-500",
@@ -68,7 +60,7 @@ export default function InterruptModal({
       <div
         className={`
           relative w-full max-w-lg glass-strong rounded-2xl overflow-hidden
-          ${isAnimating ? "animate-shake" : ""}
+          animate-shake
           ${showContent ? "animate-fade-in-up" : ""}
         `}
       >

@@ -6,19 +6,24 @@ import InterruptModal from "./components/InterruptModal";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+type Entry = { symptom: string; alert: string; service: string; severity: string };
+
+type PrecedentResult = {
+  precedent_found: boolean;
+  match_count: number;
+  confidence: string;
+  past_incidents: string[];
+  message: string;
+};
+
 export default function LogPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [showInterrupt, setShowInterrupt] = useState(false);
-  const [interruptData, setInterruptData] = useState<any>(null);
-  const [pendingEntry, setPendingEntry] = useState<any>(null);
+  const [interruptData, setInterruptData] = useState<PrecedentResult | null>(null);
+  const [pendingEntry, setPendingEntry] = useState<Entry | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const handleSubmit = async (data: {
-    symptom: string;
-    alert: string;
-    service: string;
-    severity: string;
-  }) => {
+  const handleSubmit = async (data: Entry) => {
     setIsLoading(true);
     setPendingEntry(data);
     setSuccessMessage(null);
@@ -56,7 +61,7 @@ export default function LogPage() {
     }
   };
 
-  const saveEntry = async (data: any) => {
+  const saveEntry = async (data: Entry) => {
     try {
       const res = await fetch(`${API_URL}/incidents`, {
         method: "POST",
@@ -67,10 +72,10 @@ export default function LogPage() {
       if (res.ok) {
         setSuccessMessage("Incident logged. Good luck. 🛠️");
       } else {
-        setSuccessMessage("Incident saved locally (Cognee sync pending).");
+        setSuccessMessage(`The incident was not saved (error ${res.status}). Please try again.`);
       }
-    } catch (error) {
-      setSuccessMessage("Backend not reachable. Start the server first.");
+    } catch {
+      setSuccessMessage("Backend not reachable. The incident was not saved.");
     } finally {
       setIsLoading(false);
     }
