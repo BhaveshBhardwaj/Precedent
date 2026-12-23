@@ -11,13 +11,14 @@ implement the institutional memory lifecycle:
 Cognee runs embedded by default (SQLite + LanceDB + Kuzu).
 """
 
-import cognee
-from cognee import SearchType
 import asyncio
 import logging
 import os
 import re
 import traceback
+
+import cognee
+from cognee import SearchType
 
 logger = logging.getLogger("precedent.cognee")
 
@@ -34,8 +35,23 @@ async def _with_timeout(coro, timeout: float, operation: str):
         raise
 
 
+# Words that appear in most incidents and say nothing about which failure it is.
+STOPWORDS = {
+    "alert", "all", "and", "are", "but", "during", "errors", "error", "failed", "failing", "for",
+    "from", "has", "high", "incident", "into", "issue", "not", "service", "than", "that", "the",
+    "then", "this", "users", "user", "was", "when", "with",
+}  # fmt: skip
+
+
 def _tokenize(value: str) -> set[str]:
-    return {token for token in re.findall(r"[a-z0-9]+", value.lower()) if len(token) > 2}
+    tokens = {token for token in re.findall(r"[a-z0-9]+", value.lower()) if len(token) > 2}
+    return tokens - STOPWORDS
+
+
+def _is_similar(query: set[str], incident: set[str]) -> bool:
+    """Two shared words, or at least a third of a short report."""
+    shared = len(query & incident)
+    return shared >= 2 or (shared == 1 and len(query) <= 3)
 
 
 def _confidence_for_count(match_count: int) -> str:
@@ -74,17 +90,18 @@ async def _sqlite_precedent_fallback(symptom: str, alert: str, service: str) -> 
             "message": "Precedent check unavailable right now.",
         }
 
-    query_tokens = _tokenize(f"{symptom} {alert} {service}")
+    # The service is already a filter, so its name must not count as a similarity.
+    service_tokens = _tokenize(service)
+    query_tokens = _tokenize(f"{symptom} {alert}") - service_tokens
     scored_incidents = []
     for incident in incidents:
         if incident["service"] != service or not incident.get("root_cause_and_fix"):
             continue
         incident_tokens = _tokenize(
-            f"{incident['symptom']} {incident['alert']} {incident['service']}"
+            f"{incident['symptom']} {incident['alert']}"
         )
-        overlap = len(query_tokens & incident_tokens)
-        if overlap > 0 or incident["service"] == service:
-            scored_incidents.append((overlap, incident))
+        if _is_similar(query_tokens, incident_tokens):
+            scored_incidents.append((len(query_tokens & incident_tokens), incident))
 
     scored_incidents.sort(key=lambda item: (item[0], item[1]["created_at"]), reverse=True)
     matches = [incident for _, incident in scored_incidents[:5]]
@@ -282,7 +299,6 @@ async def check_precedent(
         response_text = " ".join(past_incidents).lower()
 
         # Heuristic: count mentions of dates, "alert", "root cause" keywords
-        import re
         date_mentions = len(re.findall(r'\d{4}-\d{2}-\d{2}', response_text))
         alert_mentions = response_text.count("alert")
         cause_mentions = response_text.count("root cause")

@@ -18,7 +18,7 @@ load_dotenv()
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("groundhog")
+logger = logging.getLogger("precedent")
 
 
 @asynccontextmanager
@@ -58,7 +58,11 @@ app = FastAPI(
 # CORS for Next.js frontend (port 3000)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        origin.strip()
+        for origin in os.environ.get("ALLOWED_ORIGINS", "*").split(",")
+        if origin.strip()
+    ],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

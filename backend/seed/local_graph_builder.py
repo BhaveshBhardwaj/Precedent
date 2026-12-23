@@ -3,7 +3,6 @@ import sys
 import os
 import sqlite3
 import uuid
-from datetime import datetime, timezone
 
 if sys.platform == 'win32':
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())

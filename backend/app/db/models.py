@@ -1,26 +1,20 @@
 """Pydantic models for API request/response schemas."""
 
 from pydantic import BaseModel, Field
-from typing import Optional, List
-from datetime import datetime
-import uuid
-
-
-def generate_id() -> str:
-    return str(uuid.uuid4())
+from typing import List, Optional
 
 
 # ── Incident models ────────────────────────────────────────────────────────────
 
 class IncidentCreate(BaseModel):
-    symptom: str = Field(..., description="What is the symptom or error signature (e.g., 'high memory usage, pod crashing')")
-    alert: str = Field(..., description="The alert that fired (e.g., 'CPU > 90% on auth service')")
-    service: str = Field(..., description="The affected service (e.g., 'Auth', 'Payments')")
+    symptom: str = Field(..., min_length=1, max_length=4000, description="What is the symptom or error signature (e.g., 'high memory usage, pod crashing')")
+    alert: str = Field(..., min_length=1, max_length=4000, description="The alert that fired (e.g., 'CPU > 90% on auth service')")
+    service: str = Field(..., min_length=1, max_length=200, description="The affected service (e.g., 'Auth', 'Payments')")
     severity: Optional[str] = Field(None, description="Severity level")
 
 
 class RootCauseUpdate(BaseModel):
-    root_cause_and_fix: str = Field(..., description="What was the root cause and how was it fixed (e.g., 'connection pool exhaustion after a deploy, bumped max connections')")
+    root_cause_and_fix: str = Field(..., min_length=1, max_length=4000, description="What was the root cause and how was it fixed (e.g., 'connection pool exhaustion after a deploy, bumped max connections')")
 
 
 class IncidentResponse(BaseModel):
@@ -55,9 +49,9 @@ class DecommissionServiceRequest(BaseModel):
 # ── Precedent / check-precedent models ────────────────────────────────────────
 
 class CheckPrecedentRequest(BaseModel):
-    symptom: str
-    alert: str
-    service: str
+    symptom: str = Field(..., min_length=1, max_length=4000)
+    alert: str = Field(..., min_length=1, max_length=4000)
+    service: str = Field(..., min_length=1, max_length=200)
 
 
 class PastIncident(BaseModel):

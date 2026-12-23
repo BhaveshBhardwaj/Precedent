@@ -1,0 +1,6 @@
+aiosqlite
+fastapi
+httpx
+pytest>=8
+python-dotenv
+ruff>=0.6

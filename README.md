@@ -56,7 +56,7 @@ For realtime demo reliability, the default interrupt and graph endpoints use the
 ## Project Structure
 
 ```text
-groundhog/
+Precedent/
   backend/
     app/
       main.py                 FastAPI app and CORS setup
@@ -94,7 +94,7 @@ groundhog/
 ### Prerequisites
 
 - Python 3.11+
-- Node.js 18+
+- Node.js 20.9+
 - Cognee-compatible LLM configuration
 
 ### Backend
@@ -172,6 +172,21 @@ http://127.0.0.1:3000
 6. Watch the active timeline and memory graph update automatically.
 7. Click graph nodes to inspect descriptions and relationships.
 
+## Tests
+
+```powershell
+cd backend
+pip install -r requirements-dev.txt
+pytest
+
+cd ../frontend
+npm run lint
+npm run build
+```
+
+The backend tests replace Cognee with a stand-in, so they need no API key. They don't check a live
+Cognee instance.
+
 ## Deployment
 
 Recommended deployment split:
@@ -182,6 +197,11 @@ Recommended deployment split:
 See [DEPLOYMENT.md](DEPLOYMENT.md) for exact environment variables and commands.
 
 ## Important Safety Notes
+
+- The API has no login. Set `ALLOWED_ORIGINS` to your frontend's URL (comma-separated for several),
+  and keep it off the public internet if your incidents are sensitive.
+- `PRECEDENT_ALLOW_COGNEE_FORGET=1` clears **all** of the user's Cognee memory when any service is
+  decommissioned, not only that service's. Leave it off to keep the rest.
 
 - Do not commit `.env`, database files, Cognee system folders, or API keys.
 - The seed script is idempotent and safe to rerun.

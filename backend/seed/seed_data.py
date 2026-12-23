@@ -74,7 +74,7 @@ def generate_seed_incidents():
         },
     ]
 
-    for i, (date, inc_data) in enumerate(zip(cache_dates, cache_incidents)):
+    for date, inc_data in zip(cache_dates, cache_incidents):
         incidents.append({
             "id": str(uuid.uuid4()),
             "symptom": inc_data["symptom"],
@@ -121,7 +121,7 @@ def generate_seed_incidents():
         },
     ]
 
-    for i, (date, inc_data) in enumerate(zip(payment_dates, payment_incidents)):
+    for date, inc_data in zip(payment_dates, payment_incidents):
         incidents.append({
             "id": str(uuid.uuid4()),
             "symptom": inc_data["symptom"],
@@ -182,7 +182,7 @@ def generate_seed_incidents():
         },
     ]
 
-    for i, (date, inc_data) in enumerate(zip(auth_dates, auth_incidents)):
+    for date, inc_data in zip(auth_dates, auth_incidents):
         incidents.append({
             "id": str(uuid.uuid4()),
             "symptom": inc_data["symptom"],
